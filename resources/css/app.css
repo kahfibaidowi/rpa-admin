@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ⭐ Scan semua ekstensi */
+@source "../js/**/*.tsx";
+@source "../js/**/*.ts";
+@source "../js/**/*.jsx";
+@source "../js/**/*.js";
+@source "../views/**/*.blade.php";
+
+/* Font Plus Jakarta Sans (opsional) */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+@theme {
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+@theme {
+  --breakpoint-3xl: 1600px;
+}

@@ -1,0 +1,26 @@
+# curl -X POST http://localhost:8000/api/rags \
+#   -H "Content-Type: application/json" \
+#   -H "X-API-Token: rpa_a3f8b2c9d12la7ksdjfaLASKDJOl8qa9qwjj18khk8idkjwek234kj24uwekjakls982alslks3757ws8738i92978w989" \
+#   -d '{"name":"login","domain":"example.com","prompt":"form login di /login","description":"Login"}'
+
+
+
+
+# curl -X POST http://localhost:8000/api/next_step \
+#   -H "Content-Type: application/json" \
+#   -H "X-API-Token: rpa_a3f8b2c9d12la7ksdjfaLASKDJOl8qa9qwjj18khk8idkjwek234kj24uwekjakls982alslks3757ws8738i92978w989" \
+#   -d '{"originalPrompt":"login","dom":"[...]"}'
+
+
+curl -X POST http://localhost:8000/api/save_kb \
+  -H "Content-Type: application/json" \
+  -H "X-API-Token: rpa_a3f8b2c9d12la7ksdjfaLASKDJOl8qa9qwjj18khk8idkjwek234kj24uwekjakls982alslks3757ws8738i92978w989" \
+  -d '{
+    "goal": "Login dengan Admin",
+    "url": "https://www.example.com/login",
+    "steps": [
+      {"action": "fill", "targets": [{"by": "label", "value": "Username"}], "value": "admin"},
+      {"action": "fill", "targets": [{"by": "label", "value": "Password"}], "value": "secret"},
+      {"action": "click", "targets": [{"by": "role", "role": "button", "name": "Log in"}]}
+    ]
+  }'
