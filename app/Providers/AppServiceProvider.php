@@ -6,13 +6,10 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\App;
-use Illuminate\Support\Facades\Event;
 use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Models\Rag;
 use App\Policies\RagPolicy;
-use App\Events\HermesTaskCompleted;
-use App\Listeners\NotifyTelegramOnTaskCompleted;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -29,8 +26,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(User::class, UserPolicy::class);
         Gate::policy(Rag::class, RagPolicy::class);
 
-        // Notifikasi Telegram saat task Hermes selesai (dijalankan via queue)
-        Event::listen(HermesTaskCompleted::class, NotifyTelegramOnTaskCompleted::class);
+        // Listener NotifyTelegramOnTaskCompleted otomatis ter-discovery
+        // dari app/Listeners (jangan daftar ulang eksplisit → notifikasi dobel).
 
         if (App::isLocal()) {
             $this->registerDevCommand();

@@ -91,15 +91,14 @@ export function UserMenu({ collapsed }: { collapsed: boolean }) {
                             <User className="h-3.5 w-3.5" /> Profil
                         </Link>
 
-                        <button
+                        {/* <button
                             onClick={() => {
                                 setOpen(false);
-                                /* nanti: settings */
                             }}
                             className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                         >
                             <Settings className="h-3.5 w-3.5" /> Settings
-                        </button>
+                        </button> */}
 
                         <div className="my-1 h-px bg-slate-200 dark:bg-slate-800" />
 

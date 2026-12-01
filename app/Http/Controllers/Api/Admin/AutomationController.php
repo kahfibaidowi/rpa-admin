@@ -22,8 +22,9 @@ class AutomationController extends Controller
         $user = $request->user();
         $isAdmin = $user->isAdmin();
 
-        $rags = Rag::visibleTo($user)
-            ->where('is_active', 1)
+        // Scope sama dengan menu RAG: admin semua, role user HANYA miliknya
+        // (RAG global/template tidak muncul untuk role user).
+        $rags = $this->accessibleRags($user)
             ->with('user:id,name')
             ->orderBy('domain')
             ->orderBy('name')
@@ -59,13 +60,13 @@ class AutomationController extends Controller
         $validated = $request->validate([
             'ragId'       => 'required|integer',
             'personality' => 'nullable|string|max:50',
+            'agent'       => 'nullable|in:hermes,playwright',
+            'model'       => 'nullable|string|max:100',
         ]);
 
         $user = $request->user();
 
-        $rag = Rag::visibleTo($user)
-            ->where('is_active', 1)
-            ->find($validated['ragId']);
+        $rag = $this->accessibleRags($user)->find($validated['ragId']);
 
         if (!$rag) {
             return response()->json(['error' => 'RAG tidak ditemukan atau tidak dapat diakses'], 404);
@@ -86,6 +87,8 @@ class AutomationController extends Controller
             'goal'         => $rag->prompt,
             'url'          => $url,
             'personality'  => $validated['personality'] ?? 'profesional',
+            'agent'        => $validated['agent'] ?? 'hermes',
+            'model'        => $validated['model'] ?? null,
             'selected_rag' => [
                 'id'     => $rag->id,
                 'name'   => $rag->name,
@@ -100,11 +103,14 @@ class AutomationController extends Controller
         return response()->json([
             'status' => 'success',
             'taskId' => $taskId,
+            'agent'  => $validated['agent'] ?? 'hermes',
             'task'   => [
                 'id'          => $taskId,
                 'goal'        => $rag->prompt,
                 'url'         => $url,
                 'personality' => $validated['personality'] ?? 'profesional',
+                'agent'       => $validated['agent'] ?? 'hermes',
+                'model'       => $validated['model'] ?? null,
                 'selectedRag' => [
                     'name'   => $rag->name,
                     'prompt' => $rag->prompt,
@@ -212,5 +218,21 @@ class AutomationController extends Controller
         }
 
         return 'https://' . $clean;
+    }
+
+    /**
+     * Scope RAG untuk automation — SAMA dengan menu RAG (RagRepo::gets):
+     * admin lihat semua, role user hanya RAG miliknya sendiri (is_active 1).
+     * RAG global/template tidak ikut untuk role user.
+     */
+    private function accessibleRags(User $user)
+    {
+        $query = Rag::where('is_active', 1);
+
+        if (! $user->isAdmin()) {
+            $query->where('user_id', $user->id);
+        }
+
+        return $query;
     }
 }

@@ -23,6 +23,8 @@ class HermesTask extends Model
         'goal',
         'url',
         'personality',
+        'agent',
+        'model',
         'selected_rag',
         'status',
         'source',

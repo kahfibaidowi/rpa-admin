@@ -28,7 +28,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/admin/automation', label: 'Automation', icon: Bot },
   { href: '/admin/tasks', label: 'Task History', icon: History },
   { href: '/admin/users', label: 'Users', icon: Users, adminOnly: true },
-  { href: '/admin/settings', label: 'Settings', icon: Settings, soon: true },
+  // { href: '/admin/settings', label: 'Settings', icon: Settings, soon: true },
 ];
 
 export function Sidebar({ collapsed }: { collapsed: boolean }) {

@@ -44,6 +44,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Playwright Agent (workspace terpisah — kontrak di PLAYWRIGHT-AGENT.md)
+    |--------------------------------------------------------------------------
+    */
+    'playwright' => [
+        'url'      => env('PLAYWRIGHT_AGENT_URL'),   // base URL, mis. http://127.0.0.1:8800
+        'key'      => env('PLAYWRIGHT_AGENT_KEY'),   // shared secret → Authorization: Bearer
+        'timeout'  => env('PLAYWRIGHT_AGENT_TIMEOUT', 600), // detik max eksekusi task
+        'poll_interval' => 3,                        // detik antar poll /status
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | LLM Settings
     |--------------------------------------------------------------------------
     */

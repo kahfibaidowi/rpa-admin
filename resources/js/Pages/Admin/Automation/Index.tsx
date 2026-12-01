@@ -5,7 +5,22 @@ import { Toast, ToastType } from '../../../Components/Admin/Toast';
 import { apiFetch, handleAuthError } from '../../../lib/api';
 import {
     Play, Loader2, CheckCircle2, XCircle, Clock, AlertCircle, X, ExternalLink,
+    Bot, MonitorPlay,
 } from 'lucide-react';
+
+type AgentKey = 'hermes' | 'playwright';
+
+const AGENT_TABS: { key: AgentKey; label: string; icon: any }[] = [
+    { key: 'hermes', label: 'Hermes', icon: Bot },
+    { key: 'playwright', label: 'Playwright', icon: MonitorPlay },
+];
+
+// Model yang tersedia untuk agent Playwright
+const PLAYWRIGHT_MODELS = [
+    'glm-5.3-flash',
+    'gemini/gemini-3.1-flash-lite',
+    'deepseek-v4-flash',
+];
 
 interface RagOption {
     id: number;
@@ -35,6 +50,15 @@ interface Task {
     createdAt?: string;
 }
 
+interface AgentForm {
+    ragId: string;
+    personality: string;
+    model: string;
+}
+
+const DEFAULT_FORM: AgentForm = { ragId: '', personality: 'profesional', model: 'glm-5.3-flash' };
+const EMPTY_TASKS: Record<AgentKey, Task | null> = { hermes: null, playwright: null };
+
 export default function AutomationIndex() {
     const [isAdmin, setIsAdmin] = useState(false);
     const [users, setUsers] = useState<UserOption[]>([]);
@@ -42,16 +66,34 @@ export default function AutomationIndex() {
     const [rags, setRags] = useState<RagOption[]>([]);
     const [isLoadingOptions, setIsLoadingOptions] = useState(true);
 
-    // Filter bertingkat
+    // Tab agent aktif — tiap agent punya form & task sendiri (bisa jalan paralel)
+    const [activeAgent, setActiveAgent] = useState<AgentKey>('hermes');
+    const [formState, setFormState] = useState<Record<AgentKey, AgentForm>>({
+        hermes: { ...DEFAULT_FORM, model: '' },
+        playwright: { ...DEFAULT_FORM },
+    });
+    const [submitting, setSubmitting] = useState<Record<AgentKey, boolean>>({ hermes: false, playwright: false });
+    const [taskState, setTaskState] = useState<Record<AgentKey, Task | null>>({ ...EMPTY_TASKS });
+
+    // Filter bertingkat (dipakai bersama kedua tab)
     const [type, setType] = useState<'global' | 'user' | ''>('global');
     const [selectedUserId, setSelectedUserId] = useState<string>('');
     const [domain, setDomain] = useState<string>('');
-    const [ragId, setRagId] = useState<string>('');
-    const [personality, setPersonality] = useState('profesional');
 
-    const [submitting, setSubmitting] = useState(false);
-    const [currentTask, setCurrentTask] = useState<Task | null>(null);
     const [toast, setToast] = useState<{ type: ToastType; message: string } | null>(null);
+
+    const form = formState[activeAgent];
+    const currentTask = taskState[activeAgent];
+    const isRunning = (k: AgentKey) => {
+        const t = taskState[k];
+        return !!t && ['queued', 'running'].includes(t.status);
+    };
+
+    const setForm = (patch: Partial<AgentForm>) =>
+        setFormState((s) => ({ ...s, [activeAgent]: { ...s[activeAgent], ...patch } }));
+
+    const setAgentTask = (k: AgentKey, t: Task | null) =>
+        setTaskState((s) => ({ ...s, [k]: t }));
 
     // Load options
     useEffect(() => {
@@ -77,97 +119,95 @@ export default function AutomationIndex() {
         })();
     }, []);
 
-    // Opsi domain (filtered by type/user)
+    // Opsi domain (filtered by type/user) — filter tipe hanya untuk admin;
+    // role user selalu melihat seluruh RAG miliknya (sama dengan menu RAG).
+    // CATATAN: JANGAN filter berdasarkan `domain` yang sedang dipilih di sini —
+    // itu membuat opsi lain hilang saat satu domain sudah dipilih.
     const availableDomains = useMemo(() => {
         let filtered = rags;
-        if (type === 'global') filtered = filtered.filter((r) => r.is_global);
-        else if (type === 'user') filtered = filtered.filter((r) => !r.is_global);
-        if (type === 'user' && selectedUserId) {
-            filtered = filtered.filter((r) => String(r.user_id) === selectedUserId);
+        if (isAdmin) {
+            if (type === 'global') filtered = filtered.filter((r) => r.is_global);
+            else if (type === 'user') filtered = filtered.filter((r) => !r.is_global);
+            if (type === 'user' && selectedUserId) {
+                filtered = filtered.filter((r) => String(r.user_id) === selectedUserId);
+            }
         }
         return Array.from(new Set(filtered.map((r) => r.domain))).sort();
-    }, [rags, type, selectedUserId]);
+    }, [rags, type, selectedUserId, isAdmin]);
 
     // Opsi RAG (filtered by type/user/domain)
     const availableRags = useMemo(() => {
         let filtered = rags;
-        if (type === 'global') filtered = filtered.filter((r) => r.is_global);
-        else if (type === 'user') filtered = filtered.filter((r) => !r.is_global);
-        if (type === 'user' && selectedUserId) {
-            filtered = filtered.filter((r) => String(r.user_id) === selectedUserId);
+        if (isAdmin) {
+            if (type === 'global') filtered = filtered.filter((r) => r.is_global);
+            else if (type === 'user') filtered = filtered.filter((r) => !r.is_global);
+            if (type === 'user' && selectedUserId) {
+                filtered = filtered.filter((r) => String(r.user_id) === selectedUserId);
+            }
         }
         if (domain) filtered = filtered.filter((r) => r.domain === domain);
         return filtered;
-    }, [rags, type, selectedUserId, domain]);
+    }, [rags, type, selectedUserId, domain, isAdmin]);
 
-    // Reset domain/rag saat type/user berubah
-    useEffect(() => { setDomain(''); setRagId(''); }, [type, selectedUserId]);
-    // Reset rag saat domain berubah
-    useEffect(() => { setRagId(''); }, [domain]);
-
-    // Poll status
+    // Reset domain/rag saat type/user berubah; reset rag saat domain berubah
     useEffect(() => {
-        if (!currentTask) return;
-        if (!['queued', 'running'].includes(currentTask.status)) return;
-
-        let cancelled = false;
-
-        const poll = async () => {
-            const { ok, status, data } = await apiFetch(
-                `/api/admin/automation/status?id=${encodeURIComponent(currentTask.id)}`
-            );
-            if (cancelled) return;
-            if (handleAuthError(status)) return;
-
-            if (ok) {
-                setCurrentTask(data);
-                if (['queued', 'running'].includes(data.status)) {
-                    setTimeout(poll, 3000);
-                }
-            } else {
-                setTimeout(poll, 5000);
-            }
-        };
-
-        setTimeout(poll, 1000);
-        return () => { cancelled = true; };
-    }, [currentTask?.id, currentTask?.status]);
+        setDomain('');
+        setFormState((s) => ({
+            hermes: { ...s.hermes, ragId: '' },
+            playwright: { ...s.playwright, ragId: '' },
+        }));
+    }, [type, selectedUserId]);
+    useEffect(() => {
+        setFormState((s) => ({
+            hermes: { ...s.hermes, ragId: '' },
+            playwright: { ...s.playwright, ragId: '' },
+        }));
+    }, [domain]);
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
-        if (!ragId) return;
+        const agent = activeAgent;
+        const f = formState[agent];
+        if (!f.ragId) return;
 
-        setSubmitting(true);
+        setSubmitting((s) => ({ ...s, [agent]: true }));
+        const body: Record<string, any> = {
+            ragId: parseInt(f.ragId, 10),
+            personality: f.personality,
+            agent,
+        };
+        if (agent === 'playwright') body.model = f.model;
+
         const { ok, status, data } = await apiFetch('/api/admin/automation/run', {
             method: 'POST',
-            body: JSON.stringify({
-                ragId: parseInt(ragId, 10),
-                personality,
-            }),
+            body: JSON.stringify(body),
         });
-        setSubmitting(false);
+        setSubmitting((s) => ({ ...s, [agent]: false }));
 
         if (handleAuthError(status)) return;
 
         if (ok && data?.status === 'success') {
-            setCurrentTask(data.task);
-            setRagId('');
-            setToast({ type: 'success', message: 'Task dimulai.' });
+            setAgentTask(agent, data.task);
+            setFormState((s) => ({ ...s, [agent]: { ...s[agent], ragId: '' } }));
+            setToast({ type: 'success', message: `Task ${agent} dimulai.` });
         } else {
             setToast({ type: 'error', message: data?.error || 'Gagal menjalankan task.' });
         }
     }
 
-    async function handleCancel() {
-        if (!currentTask) return;
+    async function handleCancel(agent: AgentKey) {
+        const t = taskState[agent];
+        if (!t) return;
         const { ok, status, data } = await apiFetch('/api/admin/automation/cancel', {
             method: 'POST',
-            body: JSON.stringify({ id: currentTask.id }),
+            body: JSON.stringify({ id: t.id }),
         });
         if (handleAuthError(status)) return;
-        if (ok) setCurrentTask({ ...currentTask, status: 'cancelled' });
+        if (ok) setAgentTask(agent, { ...t, status: 'cancelled' });
         else setToast({ type: 'error', message: data?.error || 'Gagal membatalkan task.' });
     }
+
+    const selectClass = "w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-200 disabled:opacity-50";
 
     return (
         <AdminLayout>
@@ -175,10 +215,42 @@ export default function AutomationIndex() {
             <div className="max-w-3xl space-y-5">
                 <div>
                     <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Automation</h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">Jalankan template RAG dengan Hermes</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                        Jalankan template RAG dengan agent pilihan — Hermes dan Playwright bisa berjalan bersamaan.
+                    </p>
                 </div>
 
-                {/* Form */}
+                {/* Tab agent */}
+                <div className="border-b border-slate-200 dark:border-slate-800">
+                    <nav className="flex gap-1 -mb-px">
+                        {AGENT_TABS.map((tab) => {
+                            const Icon = tab.icon;
+                            const active = activeAgent === tab.key;
+                            const running = isRunning(tab.key);
+                            return (
+                                <button
+                                    key={tab.key}
+                                    onClick={() => setActiveAgent(tab.key)}
+                                    className={`
+                                        inline-flex items-center gap-2 px-4 py-2.5
+                                        text-sm font-medium border-b-2 transition-colors cursor-pointer
+                                        ${
+                                            active
+                                                ? 'border-violet-600 text-violet-600 dark:border-violet-400 dark:text-violet-400'
+                                                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:border-slate-700'
+                                        }
+                                    `}
+                                >
+                                    <Icon className="w-4 h-4" />
+                                    {tab.label}
+                                    {running && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />}
+                                </button>
+                            );
+                        })}
+                    </nav>
+                </div>
+
+                {/* Form agent aktif */}
                 <form onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
                     {isLoadingOptions ? (
                         <div className="flex items-center justify-center py-6">
@@ -197,7 +269,7 @@ export default function AutomationIndex() {
                                         <select
                                             value={type}
                                             onChange={(e) => setType(e.target.value as any)}
-                                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-200"
+                                            className={selectClass}
                                         >
                                             <option value="global">Global</option>
                                             <option value="user">User</option>
@@ -212,7 +284,7 @@ export default function AutomationIndex() {
                                             <select
                                                 value={selectedUserId}
                                                 onChange={(e) => setSelectedUserId(e.target.value)}
-                                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-200"
+                                                className={selectClass}
                                             >
                                                 <option value="">-- Pilih User --</option>
                                                 {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
@@ -231,7 +303,7 @@ export default function AutomationIndex() {
                                     value={domain}
                                     onChange={(e) => setDomain(e.target.value)}
                                     disabled={availableDomains.length === 0}
-                                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-200 disabled:opacity-50"
+                                    className={`${selectClass} disabled:opacity-50`}
                                 >
                                     <option value="">-- Pilih Domain --</option>
                                     {availableDomains.map((d) => <option key={d} value={d}>{d}</option>)}
@@ -247,11 +319,11 @@ export default function AutomationIndex() {
                                     Template RAG *
                                 </label>
                                 <select
-                                    value={ragId}
-                                    onChange={(e) => setRagId(e.target.value)}
+                                    value={form.ragId}
+                                    onChange={(e) => setForm({ ragId: e.target.value })}
                                     required
                                     disabled={!domain || availableRags.length === 0}
-                                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-200 disabled:opacity-50"
+                                    className={`${selectClass} disabled:opacity-50`}
                                 >
                                     <option value="">-- Pilih Template RAG --</option>
                                     {availableRags.map((r) => (
@@ -268,28 +340,44 @@ export default function AutomationIndex() {
                                     Personality
                                 </label>
                                 <select
-                                    value={personality}
-                                    onChange={(e) => setPersonality(e.target.value)}
-                                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-200"
+                                    value={form.personality}
+                                    onChange={(e) => setForm({ personality: e.target.value })}
+                                    className={selectClass}
                                 >
                                     <option value="profesional">Profesional</option>
-                                    <option value="ramah">Ramah</option>
-                                    <option value="tsundere">Tsundere</option>
-                                    <option value="cat_girl">Cat Girl</option>
                                     <option value="robot">Robot</option>
                                 </select>
                             </div>
 
+                            {/* Model — khusus Playwright */}
+                            {activeAgent === 'playwright' && (
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                                        Model
+                                    </label>
+                                    <select
+                                        value={form.model}
+                                        onChange={(e) => setForm({ model: e.target.value })}
+                                        className={selectClass}
+                                    >
+                                        {PLAYWRIGHT_MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
+                                    </select>
+                                    <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                                        Butuh service Playwright aktif — kontrak: PLAYWRIGHT-AGENT.md
+                                    </p>
+                                </div>
+                            )}
+
                             <div className="pt-2">
                                 <button
                                     type="submit"
-                                    disabled={submitting || !ragId}
+                                    disabled={submitting[activeAgent] || !form.ragId}
                                     className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-sm font-semibold rounded-md shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                                 >
-                                    {submitting ? (
+                                    {submitting[activeAgent] ? (
                                         <><Loader2 className="w-4 h-4 animate-spin" /> Mengirim...</>
                                     ) : (
-                                        <><Play className="w-4 h-4" /> Jalankan</>
+                                        <><Play className="w-4 h-4" /> Jalankan {activeAgent === 'hermes' ? 'Hermes' : 'Playwright'}</>
                                     )}
                                 </button>
                             </div>
@@ -297,13 +385,16 @@ export default function AutomationIndex() {
                     )}
                 </form>
 
-                {/* Current Task */}
+                {/* Current Task — milik tab aktif */}
                 {currentTask && (
                     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5">
                         <div className="flex items-start justify-between gap-4 mb-4">
                             <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-2 mb-1.5 flex-wrap">
                                     <StatusBadge status={currentTask.status} />
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 capitalize">
+                                        {activeAgent}
+                                    </span>
                                     {currentTask.selectedRag && (
                                         <span className="inline-flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-950/40 dark:border-violet-900 dark:text-violet-400">
                                             📌 {currentTask.selectedRag.name}
@@ -319,11 +410,11 @@ export default function AutomationIndex() {
 
                             <div className="flex gap-1 shrink-0">
                                 {['queued', 'running'].includes(currentTask.status) && (
-                                    <button onClick={handleCancel} className="px-2.5 py-1.5 text-xs bg-red-50 text-red-600 rounded-md hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-950/60">
+                                    <button onClick={() => handleCancel(activeAgent)} className="px-2.5 py-1.5 text-xs bg-red-50 text-red-600 rounded-md hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-950/60 cursor-pointer">
                                         Cancel
                                     </button>
                                 )}
-                                <button onClick={() => setCurrentTask(null)} className="w-8 h-8 flex items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800" title="Tutup">
+                                <button onClick={() => setAgentTask(activeAgent, null)} className="w-8 h-8 flex items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer" title="Tutup">
                                     <X className="w-4 h-4" />
                                 </button>
                             </div>
@@ -367,11 +458,53 @@ export default function AutomationIndex() {
                         )}
                     </div>
                 )}
-            </div>
 
-            {toast && <Toast type={toast.type} message={toast.message} onClose={() => setToast(null)} />}
+                {/* Poller status tiap agent — jalan paralel */}
+                {(['hermes', 'playwright'] as AgentKey[]).map((k) => (
+                    taskState[k] && <TaskPoller
+                        key={k}
+                        task={taskState[k]!}
+                        onUpdate={(t) => setAgentTask(k, t)}
+                    />
+                ))}
+
+                {toast && <Toast type={toast.type} message={toast.message} onClose={() => setToast(null)} />}
+            </div>
         </AdminLayout>
     );
+}
+
+/**
+ * Poll status task aktif untuk satu agent. Render null — hanya efek polling.
+ */
+function TaskPoller({ task, onUpdate }: { task: Task; onUpdate: (t: Task) => void }) {
+    useEffect(() => {
+        if (!['queued', 'running'].includes(task.status)) return;
+
+        let cancelled = false;
+
+        const poll = async () => {
+            const { ok, status, data } = await apiFetch(
+                `/api/admin/automation/status?id=${encodeURIComponent(task.id)}`
+            );
+            if (cancelled) return;
+            if (handleAuthError(status)) return;
+
+            if (ok) {
+                onUpdate(data);
+                if (['queued', 'running'].includes(data.status)) {
+                    setTimeout(poll, 3000);
+                }
+            } else {
+                setTimeout(poll, 5000);
+            }
+        };
+
+        const timer = setTimeout(poll, 1000);
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [task.id, task.status]);
+
+    return null;
 }
 
 function StatusBadge({ status }: { status: string }) {

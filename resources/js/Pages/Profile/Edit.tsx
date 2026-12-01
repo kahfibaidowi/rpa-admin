@@ -6,19 +6,21 @@ import UpdatePasswordForm from './Partials/UpdatePasswordForm';
 import UpdateProfileInformationForm from './Partials/UpdateProfileInformationForm';
 import TelegramLinkForm from './Partials/TelegramLinkForm';
 import { Toast, ToastType } from '../../Components/Admin/Toast';
-import { User, Lock, Send, Trash2 } from 'lucide-react';
+import { User, Lock, Send, Trash2, Key } from 'lucide-react';
+import ExtensionKeyManager from './Partials/ExtensionKeyManager'; // Import komponen baru
 
 interface EditProps {
     mustVerifyEmail: boolean;
     status?: string;
 }
 
-type Tab = 'profile' | 'password' | 'telegram' | 'delete';
+type Tab = 'profile' | 'password' | 'telegram' | 'extension' | 'delete';
 
 const TABS: { key: Tab; label: string; icon: any; userOnly?: boolean }[] = [
     { key: 'profile', label: 'Profil', icon: User },
     { key: 'password', label: 'Password', icon: Lock },
     { key: 'telegram', label: 'Telegram', icon: Send, userOnly: true },
+    { key: 'extension', label: 'Kunci Ekstensi', icon: Key, userOnly: true },
     { key: 'delete', label: 'Hapus Akun', icon: Trash2 },
 ];
 
@@ -26,7 +28,7 @@ export default function Edit({ mustVerifyEmail, status }: EditProps) {
     const { auth, flash } = usePage().props as any;
     const isAdmin = auth?.user?.is_admin === true;
 
-    // Telegram khusus role user — sembunyikan tab untuk admin.
+    // Telegram & Kunci Ekstensi khusus role user — sembunyikan tab untuk admin.
     const tabs = TABS.filter((t) => !t.userOnly || !isAdmin);
 
     const [activeTab, setActiveTab] = useState<Tab>('profile');
@@ -95,6 +97,9 @@ export default function Edit({ mustVerifyEmail, status }: EditProps) {
                     )}
                     {activeTab === 'telegram' && (
                         <TelegramLinkForm showToast={showToast} />
+                    )}
+                    {activeTab === 'extension' && (
+                        <ExtensionKeyManager showToast={showToast} />
                     )}
                     {activeTab === 'delete' && (
                         <DeleteUserForm showToast={showToast} />

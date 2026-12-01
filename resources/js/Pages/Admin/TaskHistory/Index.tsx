@@ -14,6 +14,7 @@ interface TaskItem {
     user_name: string | null;
     goal: string;
     url: string | null;
+    agent: string | null;
     status: string;
     progress: any | null;
     result: any | null;
@@ -509,6 +510,11 @@ export default function TaskHistoryIndex() {
                                     <p className="text-xs text-slate-600 dark:text-slate-400">{detailTarget.selected_rag.name}</p>
                                 </div>
                             )}
+
+                            <div>
+                                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Agent</p>
+                                <p className="text-xs text-slate-600 dark:text-slate-400 font-mono capitalize">{detailTarget.agent ?? 'hermes'}</p>
+                            </div>
 
                             {detailTarget.result != null && (
                                 <div>

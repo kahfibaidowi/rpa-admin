@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\Admin\AutomationController as ApiAutomationControll
 use App\Http\Controllers\Api\Admin\KnowledgeBaseController as ApiKnowledgeBaseController;
 use App\Http\Controllers\Api\TaskHistoryController as ApiTaskHistoryController;
 use App\Http\Controllers\Api\TelegramLinkController as ApiTelegramLinkController;
+use App\Http\Controllers\Api\ExtensionKeyController as ApiExtensionKeyController;
 use App\Http\Controllers\Api\ProfileController as ApiProfileController;
 
 /*
@@ -75,13 +76,21 @@ Route::middleware('auth')->group(function () {
 
 /*
 |--------------------------------------------------------------------------
+| API RAG — hybrid auth (session web ATAU X-API-Token extension)
+|--------------------------------------------------------------------------
+*/
+Route::prefix('api')->middleware('hybrid.auth')->group(function () {
+    Route::get('rags', [ApiRagController::class, 'index']);
+    Route::get('rags/type/domains', [ApiRagController::class, 'domains']);
+});
+
+/*
+|--------------------------------------------------------------------------
 | API RAG & Users (session auth)
 |--------------------------------------------------------------------------
 */
 Route::middleware(['auth', 'verified'])->prefix('api')->group(function () {
     // RAG — spesifik dulu (jangan sampai tertangkap {rag})
-    Route::get('rags', [ApiRagController::class, 'index']);
-    Route::get('rags/type/domains', [ApiRagController::class, 'domains']);
     Route::post('rags/type/copy', [ApiRagController::class, 'copy']);
     Route::post('rags', [ApiRagController::class, 'store']);
 
@@ -105,6 +114,11 @@ Route::middleware(['auth', 'verified'])->prefix('api')->group(function () {
     Route::get('telegram/link', [ApiTelegramLinkController::class, 'status']);
     Route::post('telegram/link-token', [ApiTelegramLinkController::class, 'generateToken']);
     Route::delete('telegram/link', [ApiTelegramLinkController::class, 'unlink']);
+
+    // Extension Keys — kelola API key untuk extension client
+    Route::get('extension-keys', [ApiExtensionKeyController::class, 'index']);
+    Route::post('extension-keys', [ApiExtensionKeyController::class, 'store']);
+    Route::delete('extension-keys/{extensionKey}', [ApiExtensionKeyController::class, 'destroy']);
 
     // Users (admin only)
     Route::middleware('role.admin')->group(function () {
@@ -156,5 +170,6 @@ Route::middleware('auth')->prefix('api')->group(function () {
     Route::put('password', [ApiProfileController::class, 'updatePassword']);
     Route::delete('profile', [ApiProfileController::class, 'destroy']);
 });
+
 
 require __DIR__.'/auth.php';

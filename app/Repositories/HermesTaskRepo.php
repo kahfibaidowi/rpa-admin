@@ -98,6 +98,8 @@ class HermesTaskRepo
             'user_name'    => $task->user?->name,
             'goal'         => $task->goal,
             'url'          => $task->url,
+            'agent'        => $task->agent ?? 'hermes',
+            'model'        => $task->model,
             'status'       => $task->status,
             'progress'     => $task->progress,
             'result'       => $task->result,

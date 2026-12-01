@@ -21,9 +21,19 @@ class HermesController extends Controller
             $url = trim((string) $request->input('url', ''));
             $personality = (string) $request->input('personality', 'profesional');
             $selectedRag = $request->input('selectedRag');
+            $agent = (string) $request->input('agent', 'hermes');
+            $model = $request->input('model');
 
             if ($goal === '') {
                 return response()->json(['error' => 'Missing goal'], 400);
+            }
+
+            if (!in_array($agent, ['hermes', 'playwright'], true)) {
+                return response()->json(['error' => 'Invalid agent (harus: hermes | playwright)'], 400);
+            }
+
+            if ($model !== null && (!is_string($model) || mb_strlen($model) > 100)) {
+                return response()->json(['error' => 'Invalid model'], 400);
             }
 
             $taskId = HermesTask::generateId();
@@ -34,6 +44,8 @@ class HermesController extends Controller
                 'goal' => $goal,
                 'url' => $url,
                 'personality' => $personality,
+                'agent' => $agent,
+                'model' => $model,
                 'selected_rag' => $selectedRag,
                 'status' => 'queued',
             ]);

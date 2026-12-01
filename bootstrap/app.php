@@ -19,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->alias([
             'api.token' => \App\Http\Middleware\ApiTokenAuth::class,
+            'hybrid.auth' => \App\Http\Middleware\HybridAuth::class,
             'role.admin'  => \App\Http\Middleware\EnsureUserIsAdmin::class,
         ]);
 

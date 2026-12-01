@@ -45,3 +45,11 @@ php artisan boost:install
 
 Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
 </laravel-boost-guidelines>
+
+## Project Rules — rpa-admin (WAJIB)
+
+1. **Dokumentasi API**: `API.md` di root adalah dokumentasi utama API untuk **extension client** (aplikasi terpisah).
+   Setiap kali ada endpoint yang **ditambah / diubah / dihapus** di `routes/web.php` (grup `/api`) atau `routes/api.php`,
+   **WAJIB** perbarui `API.md` pada commit yang sama — termasuk entri Changelog di bagian bawah file tersebut.
+2. **Queue**: job (`RunHermesTaskJob`, handler Telegram, listener notifikasi) berjalan via queue worker (`database` connection). Setelah deploy/ubah kode, selalu jalankan `php artisan queue:restart`.
+3. **Telegram**: hanya untuk role user (admin ditolak di semua endpoint/linking). RAG global tidak pernah tampil di bot.

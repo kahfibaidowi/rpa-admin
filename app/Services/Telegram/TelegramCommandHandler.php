@@ -126,6 +126,14 @@ class TelegramCommandHandler
         $user = $this->userFromChat($chatId);
 
         if ($user) {
+            // Segarkan username Telegram bila berubah (mis. user baru set @username).
+            $username = $from['username'] ?? null;
+            $link = TelegramLink::where('chat_id', $chatId)->first();
+
+            if ($link && $link->username !== $username) {
+                $link->update(['username' => $username]);
+            }
+
             $this->notifier->send(
                 $chatId,
                 "👋 Hai, {$user->name}! Akun sudah terhubung.\n\nKirim /run untuk memilih automation, /status untuk cek task terakhir."
@@ -477,7 +485,8 @@ class TelegramCommandHandler
         [$rows, $page, $pages] = $this->paginateRows(
             array_map(fn (string $domain) => ['text' => $domain, 'callback_data' => null], $domains),
             fn (array $item, int $index) => ['text' => $item['text'], 'callback_data' => "domain:{$index}"],
-            fn (int $p) => "domain_page:{$p}"
+            fn (int $p) => "domain_page:{$p}",
+            $page
         );
 
         $this->setState($chatId, array_merge($this->getState($chatId) ?? [], [
@@ -511,6 +520,7 @@ class TelegramCommandHandler
             $items,
             fn (array $item, int $index) => ['text' => $item['text'], 'callback_data' => "rag:{$item['id']}"],
             fn (int $p) => "rag_page:{$p}",
+            $page,
             [['text' => '« Kembali', 'callback_data' => 'back_to_domain']]
         );
 
@@ -524,7 +534,7 @@ class TelegramCommandHandler
      *
      * @return array{0: array, 1: int, 2: int} rows, halaman efektif, total halaman
      */
-    private function paginateRows(array $items, callable $renderButton, callable $pageCallback, array $extraRow = []): array
+    private function paginateRows(array $items, callable $renderButton, callable $pageCallback, int $page = 1, array $extraRow = []): array
     {
         $total = count($items);
         $pages = max(1, (int) ceil($total / self::PER_PAGE));
